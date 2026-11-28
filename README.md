@@ -68,6 +68,12 @@ A Robolectric smoke test checks that the main screen and the service start witho
 | UI | Material 3 (Views) |
 | Build | AGP 8.9, Gradle 8.11 |
 
+### Releases
+
+Every push to `main` is built and tested by GitHub Actions. When `versionName` in
+[`app/build.gradle.kts`](app/build.gradle.kts) changes to a version that has no release yet,
+the workflow publishes a new release with the APK attached.
+
 ## License
 
 [MIT](LICENSE)
