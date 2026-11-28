@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Game Guard</string>
+    <string name="service_label">Game Guard</string>
+    <string name="service_description">Works offline. Only reacts to the games you pick, the Play Store, YouTube and your home screen. It presses Back when a game ad throws you into the Play Store, taps Skip/Close on known ad screens, and skips YouTube ads.</string>
+    <string name="status_on">Accessibility service is ON</string>
+    <string name="status_off">Accessibility service is OFF. Turn on \"Game Guard\" in Accessibility settings.</string>
+    <string name="open_settings">Open Accessibility Settings</string>
+    <string name="features">Features</string>
+    <string name="sw_bounce">Play Store Bounce-Back</string>
+    <string name="sw_bounce_hint">Press Back if a game jumps straight to the Play Store within 3 s. Going through the home screen is never blocked.</string>
+    <string name="sw_ad_x">Ad Auto-X</string>
+    <string name="sw_ad_x_hint">Tap Skip / Close / X only while a known ad Activity is open. Never on the game\'s own screens.</string>
+    <string name="sw_yt">YouTube Auto-Skip</string>
+    <string name="sw_yt_hint">Tap the Skip ad button in YouTube.</string>
+    <string name="ad_activities">Ad Activities</string>
+    <string name="ad_activities_hint">One per line. A name without a dot matches the end of the class name (AdActivity matches InterstitialAdActivity). A name with dots matches the full class name.</string>
+    <string name="save">Save</string>
+    <string name="reset_defaults">Reset defaults</string>
+    <string name="saved">Saved</string>
+    <string name="debug">Debug</string>
+    <string name="sw_debug">Debug Activity Logger</string>
+    <string name="sw_debug_hint">Logs the last window/Activity class names of your games. Open an ad in a game, then come back here and add the name above.</string>
+    <string name="clear_log">Clear log</string>
+    <string name="log_empty">(nothing logged yet)</string>
+    <string name="protected_games">Protected games</string>
+    <string name="search_apps">Search apps</string>
+    <string name="loading_apps">Loading apps…</string>
+    <string name="game_tag">Game</string>
+    <string name="selected_count">%1$d selected</string>
+</resources>
