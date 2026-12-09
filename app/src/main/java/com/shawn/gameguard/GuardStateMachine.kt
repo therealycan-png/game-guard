@@ -195,6 +195,10 @@ class GuardStateMachine(config: Config = Config()) {
         fun isYouTubeSkipLabel(label: CharSequence?): Boolean =
             label != null && label.toString().trim().lowercase() in YOUTUBE_SKIP_LABELS
 
+        /** YouTube view id such as "...:id/skip_ad_button" or "...:id/modern_skip_ad_text". */
+        fun isYouTubeSkipViewId(viewId: String?): Boolean =
+            viewId != null && viewId.substringAfter(":id/").lowercase().contains("skip_ad")
+
         /** View id like "pkg:id/btn_close" or "pkg:id/skip_button": one of its '_' parts is close/skip. */
         fun isAdCloseViewId(viewId: String?): Boolean {
             if (viewId.isNullOrEmpty()) return false

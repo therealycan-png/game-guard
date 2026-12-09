@@ -176,6 +176,10 @@ class GuardStateMachineTest {
         assertTrue(GuardStateMachine.isAdCloseViewId("com.game:id/btn_close"))
         assertTrue(GuardStateMachine.isAdCloseViewId("com.game:id/skip_button"))
         assertFalse(GuardStateMachine.isAdCloseViewId("com.game:id/closet"))
+        assertTrue(GuardStateMachine.isYouTubeSkipViewId("com.google.android.youtube:id/skip_ad_button"))
+        assertTrue(GuardStateMachine.isYouTubeSkipViewId("com.google.android.youtube:id/modern_skip_ad_text"))
+        assertFalse(GuardStateMachine.isYouTubeSkipViewId("com.google.android.youtube:id/skip_intro"))
+        assertFalse(GuardStateMachine.isYouTubeSkipViewId(null))
     }
 
     // ---- YouTube -----------------------------------------------------------------------------

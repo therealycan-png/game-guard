@@ -1,10 +1,13 @@
 package com.shawn.gameguard
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.content.ComponentName
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.graphics.Path
+import android.graphics.Rect
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -23,6 +26,8 @@ class GuardAccessibilityService : AccessibilityService() {
 
     /** ComponentName -> "is this a real Activity?" so PackageManager is asked once per class. */
     private val activityCache = HashMap<ComponentName, Boolean>()
+
+    private var lastYouTubeDeepScan = Long.MIN_VALUE / 2
 
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key != GuardPrefs.KEY_LOG) reloadConfig()
@@ -68,14 +73,12 @@ class GuardAccessibilityService : AccessibilityService() {
             GuardStateMachine.Action.None -> Unit
             GuardStateMachine.Action.GlobalBack -> performGlobalAction(GLOBAL_ACTION_BACK)
             is GuardStateMachine.Action.ScanAdClose -> {
-                val root = rootInActiveWindow ?: return
-                if (root.packageName?.toString() != action.packageName) return
-                if (clickAdClose(root)) machine.onClickPerformed(SystemClock.uptimeMillis())
+                val roots = rootsOf(action.packageName)
+                if (roots.any { clickAdClose(it) }) machine.onClickPerformed(SystemClock.uptimeMillis())
             }
             GuardStateMachine.Action.ScanYouTubeSkip -> {
-                val root = rootInActiveWindow ?: return
-                if (root.packageName?.toString() != GuardStateMachine.YOUTUBE) return
-                if (clickYouTubeSkip(root)) machine.onClickPerformed(SystemClock.uptimeMillis())
+                val roots = rootsOf(GuardStateMachine.YOUTUBE)
+                if (clickYouTubeSkip(roots, now)) machine.onClickPerformed(SystemClock.uptimeMillis())
             }
         }
     }
@@ -127,59 +130,113 @@ class GuardAccessibilityService : AccessibilityService() {
 
     // ---- node search (only ever runs on filtered packages) -----------------------------------
 
+    /**
+     * Roots of every on-screen window that belongs to [pkg]. Looking only at rootInActiveWindow
+     * misses the player when another part of the app (e.g. YouTube's "Sponsored" side panel on
+     * tablets) or an overlay holds focus.
+     */
+    private fun rootsOf(pkg: String): List<AccessibilityNodeInfo> {
+        val roots = ArrayList<AccessibilityNodeInfo>()
+        try {
+            for (w in windows) {
+                val r = w.root ?: continue
+                if (r.packageName?.toString() == pkg) roots.add(r)
+            }
+        } catch (e: RuntimeException) {
+            // Window list unavailable; fall back to the active window below.
+        }
+        if (roots.isEmpty()) {
+            rootInActiveWindow?.takeIf { it.packageName?.toString() == pkg }?.let(roots::add)
+        }
+        return roots
+    }
+
     private fun clickAdClose(root: AccessibilityNodeInfo): Boolean {
+        val match = bfs(root) {
+            GuardStateMachine.isAdCloseLabel(it.text) ||
+                GuardStateMachine.isAdCloseLabel(it.contentDescription) ||
+                GuardStateMachine.isAdCloseViewId(it.viewIdResourceName)
+        }
+        return match.any { tap(it) != null }
+    }
+
+    private fun clickYouTubeSkip(roots: List<AccessibilityNodeInfo>, now: Long): Boolean {
+        val candidates = LinkedHashSet<AccessibilityNodeInfo>()
+        for (root in roots) {
+            for (id in YT_SKIP_IDS) candidates += root.findAccessibilityNodeInfosByViewId(id).orEmpty()
+            for (label in listOf("Skip ad", "Skip")) {
+                candidates += root.findAccessibilityNodeInfosByText(label).orEmpty().filter(::isYouTubeSkipNode)
+            }
+        }
+        // Slow path: YouTube renames its views now and then. Walk the tree, at most once a second.
+        if (candidates.isEmpty() && now - lastYouTubeDeepScan >= YT_DEEP_SCAN_INTERVAL_MS) {
+            lastYouTubeDeepScan = now
+            for (root in roots) candidates += bfs(root, ::isYouTubeSkipNode)
+        }
+        val visible = candidates.filter { it.isVisibleToUser }
+        for (node in visible) {
+            val how = tap(node) ?: continue
+            if (prefs.debugLogger) logLine("YouTube skip tapped ($how)")
+            return true
+        }
+        if (visible.isNotEmpty() && prefs.debugLogger) {
+            logLine("YouTube skip seen ${visible.size}x but could not tap")
+        }
+        return false
+    }
+
+    private fun isYouTubeSkipNode(n: AccessibilityNodeInfo) =
+        GuardStateMachine.isYouTubeSkipLabel(n.text) ||
+            GuardStateMachine.isYouTubeSkipLabel(n.contentDescription) ||
+            GuardStateMachine.isYouTubeSkipViewId(n.viewIdResourceName)
+
+    private fun bfs(root: AccessibilityNodeInfo, match: (AccessibilityNodeInfo) -> Boolean): List<AccessibilityNodeInfo> {
+        val found = ArrayList<AccessibilityNodeInfo>()
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
         var visited = 0
         while (queue.isNotEmpty() && visited < MAX_NODES) {
             val node = queue.removeFirst()
             visited++
-            if (node.isVisibleToUser && (
-                    GuardStateMachine.isAdCloseLabel(node.text) ||
-                        GuardStateMachine.isAdCloseLabel(node.contentDescription) ||
-                        GuardStateMachine.isAdCloseViewId(node.viewIdResourceName))
-            ) {
-                if (clickNodeOrAncestor(node)) return true
-            }
+            if (node.isVisibleToUser && match(node)) found += node
             for (i in 0 until node.childCount) node.getChild(i)?.let(queue::add)
         }
-        return false
+        return found
     }
 
-    private fun clickYouTubeSkip(root: AccessibilityNodeInfo): Boolean {
-        for (id in YT_SKIP_IDS) {
-            root.findAccessibilityNodeInfosByViewId(id).orEmpty().forEach { node ->
-                if (node.isVisibleToUser && clickNodeOrAncestor(node)) return true
-            }
-        }
-        for (label in listOf("Skip ad", "Skip")) {
-            root.findAccessibilityNodeInfosByText(label).orEmpty().forEach { node ->
-                val exact = GuardStateMachine.isYouTubeSkipLabel(node.text) ||
-                    GuardStateMachine.isYouTubeSkipLabel(node.contentDescription)
-                if (exact && node.isVisibleToUser && clickNodeOrAncestor(node)) return true
-            }
-        }
-        return false
-    }
-
-    private fun clickNodeOrAncestor(start: AccessibilityNodeInfo): Boolean {
+    /**
+     * Presses [start]: ACTION_CLICK on it or its nearest clickable ancestor, and if the app ignores
+     * that, a real tap gesture on the middle of the node. Returns how it was pressed, or null.
+     */
+    private fun tap(start: AccessibilityNodeInfo): String? {
         var node: AccessibilityNodeInfo? = start
         var depth = 0
         while (node != null && depth <= MAX_ANCESTOR_DEPTH) {
             if (node.isClickable && node.isEnabled) {
-                return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                if (node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "click"
+                break
             }
             node = node.parent
             depth++
         }
-        return false
+        val r = Rect()
+        start.getBoundsInScreen(r)
+        if (r.isEmpty) return null
+        val path = Path().apply { moveTo(r.exactCenterX(), r.exactCenterY()) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, TAP_DURATION_MS))
+            .build()
+        return if (dispatchGesture(gesture, null, null)) "tap" else null
     }
 
     // ---- debug logger ------------------------------------------------------------------------
 
     private fun logActivity(pkg: String, cls: String, isActivity: Boolean) {
         val tag = if (isActivity) "activity" else "window"
-        val body = "$pkg/$cls ($tag)"
+        logLine("$pkg/$cls ($tag)")
+    }
+
+    private fun logLine(body: String) {
         val log = prefs.activityLog
         if (log.firstOrNull()?.endsWith(body) == true) return
         val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
@@ -190,9 +247,13 @@ class GuardAccessibilityService : AccessibilityService() {
         private const val LAUNCHER_TTL_MS = 60_000L
         private const val MAX_NODES = 600
         private const val MAX_ANCESTOR_DEPTH = 4
+        private const val TAP_DURATION_MS = 50L
+        private const val YT_DEEP_SCAN_INTERVAL_MS = 1_000L
         private val YT_SKIP_IDS = listOf(
             "com.google.android.youtube:id/skip_ad_button",
             "com.google.android.youtube:id/skip_ad_button_container",
+            "com.google.android.youtube:id/modern_skip_ad_text",
+            "com.google.android.youtube:id/skip_ad_button_text",
         )
     }
 }
